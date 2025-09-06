@@ -1,0 +1,151 @@
+{
+  "name": "tug-myfuel",
+  "version": "1.0.0",
+  "description": "Enterprise-grade fuel management system with microservices architecture",
+  "private": true,
+  "workspaces": [
+    "apps/backend/transaction-service",
+    "apps/backend/card-service", 
+    "apps/backend/organization-service",
+    "apps/api-gateway",
+    "apps/frontend/admin-portal"
+  ],
+  "scripts": {
+    "install:all": "npm install && npm run install:backend && npm run install:frontend && npm run install:gateway",
+    "install:backend": "cd apps/backend/transaction-service && npm install && cd ../card-service && npm install && cd ../organization-service && npm install",
+    "install:frontend": "cd apps/frontend/admin-portal && npm install",
+    "install:gateway": "cd apps/api-gateway && npm install",
+    
+    "dev": "concurrently \"npm run dev:gateway\" \"npm run dev:transaction\" \"npm run dev:card\" \"npm run dev:organization\" \"npm run dev:frontend\"",
+    "dev:transaction": "cd apps/backend/transaction-service && npm run start:dev",
+    "dev:card": "cd apps/backend/card-service && npm run start:dev", 
+    "dev:organization": "cd apps/backend/organization-service && npm run start:dev",
+    "dev:gateway": "cd apps/api-gateway && npm run start:dev",
+    "dev:frontend": "cd apps/frontend/admin-portal && npm run dev",
+    
+    "build": "npm run build:backend && npm run build:gateway && npm run build:frontend",
+    "build:backend": "cd apps/backend/transaction-service && npm run build && cd ../card-service && npm run build && cd ../organization-service && npm run build",
+    "build:gateway": "cd apps/api-gateway && npm run build",
+    "build:frontend": "cd apps/frontend/admin-portal && npm run build",
+    
+    "test": "npm run test:backend && npm run test:gateway && npm run test:frontend",
+    "test:backend": "cd apps/backend/transaction-service && npm test && cd ../card-service && npm test && cd ../organization-service && npm test",
+    "test:gateway": "cd apps/api-gateway && npm test",
+    "test:frontend": "cd apps/frontend/admin-portal && npm test",
+    "test:coverage": "npm run test:backend:coverage && npm run test:gateway:coverage && npm run test:frontend:coverage",
+    "test:backend:coverage": "cd apps/backend/transaction-service && npm run test:cov && cd ../card-service && npm run test:cov && cd ../organization-service && npm run test:cov",
+    "test:gateway:coverage": "cd apps/api-gateway && npm run test:cov",
+    "test:frontend:coverage": "cd apps/frontend/admin-portal && npm run test:coverage",
+    
+    "lint": "npm run lint:backend && npm run lint:gateway && npm run lint:frontend",
+    "lint:backend": "cd apps/backend/transaction-service && npm run lint && cd ../card-service && npm run lint && cd ../organization-service && npm run lint",
+    "lint:gateway": "cd apps/api-gateway && npm run lint", 
+    "lint:frontend": "cd apps/frontend/admin-portal && npm run lint",
+    "lint:fix": "npm run lint:backend:fix && npm run lint:gateway:fix && npm run lint:frontend:fix",
+    "lint:backend:fix": "cd apps/backend/transaction-service && npm run lint:fix && cd ../card-service && npm run lint:fix && cd ../organization-service && npm run lint:fix",
+    "lint:gateway:fix": "cd apps/api-gateway && npm run lint:fix",
+    "lint:frontend:fix": "cd apps/frontend/admin-portal && npm run lint:fix",
+    
+    "format": "prettier --write \"**/*.{js,jsx,ts,tsx,json,md}\"",
+    "format:check": "prettier --check \"**/*.{js,jsx,ts,tsx,json,md}\"",
+    
+    "migration:generate": "npm run migration:generate:transaction && npm run migration:generate:card && npm run migration:generate:organization",
+    "migration:generate:transaction": "cd apps/backend/transaction-service && npm run migration:generate",
+    "migration:generate:card": "cd apps/backend/card-service && npm run migration:generate", 
+    "migration:generate:organization": "cd apps/backend/organization-service && npm run migration:generate",
+    "migration:run": "npm run migration:run:transaction && npm run migration:run:card && npm run migration:run:organization",
+    "migration:run:transaction": "cd apps/backend/transaction-service && npm run migration:run",
+    "migration:run:card": "cd apps/backend/card-service && npm run migration:run",
+    "migration:run:organization": "cd apps/backend/organization-service && npm run migration:run",
+    "migration:revert": "npm run migration:revert:transaction && npm run migration:revert:card && npm run migration:revert:organization",
+    "migration:revert:transaction": "cd apps/backend/transaction-service && npm run migration:revert",
+    "migration:revert:card": "cd apps/backend/card-service && npm run migration:revert",
+    "migration:revert:organization": "cd apps/backend/organization-service && npm run migration:revert",
+    
+    "docker:build": "docker-compose build",
+    "docker:up": "docker-compose up -d",
+    "docker:down": "docker-compose down",
+    "docker:logs": "docker-compose logs -f",
+    "docker:clean": "docker-compose down -v --rmi all",
+    
+    "k8s:deploy": "helm install tug ./helm/tug",
+    "k8s:upgrade": "helm upgrade tug ./helm/tug", 
+    "k8s:uninstall": "helm uninstall tug",
+    "k8s:status": "kubectl get pods -n tug",
+    
+    "docs:generate": "npm run docs:generate:backend && npm run docs:generate:frontend",
+    "docs:generate:backend": "cd apps/backend/transaction-service && npm run docs && cd ../card-service && npm run docs && cd ../organization-service && npm run docs",
+    "docs:generate:frontend": "cd apps/frontend/admin-portal && npm run docs",
+    "docs:serve": "docsify serve docs",
+    
+    "security:scan": "npm audit && snyk test",
+    "security:fix": "npm audit fix",
+    
+    "clean": "npm run clean:deps && npm run clean:dist",
+    "clean:deps": "rm -rf node_modules && rm -rf apps/*/node_modules && rm -rf apps/*/*/node_modules",
+    "clean:dist": "rm -rf apps/*/dist && rm -rf apps/*/*/dist",
+    
+    "postinstall": "husky install",
+    "prepare": "husky install"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^18.4.4",
+    "@commitlint/config-conventional": "^18.4.4",
+    "@types/node": "^22.10.1",
+    "concurrently": "^9.0.1",
+    "docsify-cli": "^4.4.4",
+    "eslint": "^9.15.0",
+    "husky": "^9.1.6",
+    "lint-staged": "^15.2.10",
+    "prettier": "^3.3.3",
+    "snyk": "^1.1296.0",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/username/tug.git"
+  },
+  "keywords": [
+    "fuel-management",
+    "microservices",
+    "nestjs",
+    "react",
+    "typescript",
+    "postgresql",
+    "redis",
+    "docker",
+    "kubernetes",
+    "fleet-management",
+    "fuel-cards",
+    "enterprise"
+  ],
+  "author": "TUG Development Team",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/username/tug/issues"
+  },
+  "homepage": "https://github.com/username/tug#readme",
+  "lint-staged": {
+    "*.{js,jsx,ts,tsx}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml}": [
+      "prettier --write"
+    ]
+  },
+  "commitlint": {
+    "extends": ["@commitlint/config-conventional"]
+  },
+  "husky": {
+    "hooks": {
+      "pre-commit": "lint-staged",
+      "commit-msg": "commitlint -E HUSKY_GIT_PARAMS",
+      "pre-push": "npm test"
+    }
+  }
+}

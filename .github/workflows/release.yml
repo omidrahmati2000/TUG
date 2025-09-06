@@ -1,0 +1,328 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g., v1.0.0)'
+        required: true
+        type: string
+
+env:
+  NODE_VERSION: '22.x'
+  DOCKER_REGISTRY: ghcr.io
+  DOCKER_IMAGE_PREFIX: ${{ github.repository_owner }}/tug
+
+jobs:
+  # Create GitHub release
+  create-release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    outputs:
+      release-tag: ${{ steps.get-tag.outputs.tag }}
+      release-notes: ${{ steps.generate-notes.outputs.notes }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get release tag
+        id: get-tag
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "tag=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+          else
+            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate release notes
+        id: generate-notes
+        run: |
+          # Get the previous tag
+          PREVIOUS_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+          
+          if [[ -n "$PREVIOUS_TAG" ]]; then
+            # Generate changelog since last tag
+            CHANGELOG=$(git log --pretty=format:"- %s (%h)" $PREVIOUS_TAG..HEAD | head -50)
+          else
+            # First release
+            CHANGELOG=$(git log --pretty=format:"- %s (%h)" | head -50)
+          fi
+          
+          # Create release notes
+          cat > release_notes.md << EOF
+          ## What's Changed
+          
+          $CHANGELOG
+          
+          ## Docker Images
+          
+          The following Docker images are available for this release:
+          
+          - \`ghcr.io/${{ github.repository_owner }}/tug-transaction-service:${{ steps.get-tag.outputs.tag }}\`
+          - \`ghcr.io/${{ github.repository_owner }}/tug-card-service:${{ steps.get-tag.outputs.tag }}\`
+          - \`ghcr.io/${{ github.repository_owner }}/tug-organization-service:${{ steps.get-tag.outputs.tag }}\`
+          - \`ghcr.io/${{ github.repository_owner }}/tug-api-gateway:${{ steps.get-tag.outputs.tag }}\`
+          - \`ghcr.io/${{ github.repository_owner }}/tug-admin-portal:${{ steps.get-tag.outputs.tag }}\`
+          
+          ## Installation
+          
+          \`\`\`bash
+          # Using Docker Compose
+          export TAG=${{ steps.get-tag.outputs.tag }}
+          docker-compose up -d
+          
+          # Using Kubernetes
+          helm install tug ./helm/tug --set image.tag=${{ steps.get-tag.outputs.tag }}
+          \`\`\`
+          
+          **Full Changelog**: https://github.com/${{ github.repository }}/compare/$PREVIOUS_TAG...${{ steps.get-tag.outputs.tag }}
+          EOF
+          
+          echo "notes<<EOF" >> $GITHUB_OUTPUT
+          cat release_notes.md >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.get-tag.outputs.tag }}
+          release_name: Release ${{ steps.get-tag.outputs.tag }}
+          body: ${{ steps.generate-notes.outputs.notes }}
+          draft: false
+          prerelease: ${{ contains(steps.get-tag.outputs.tag, 'alpha') || contains(steps.get-tag.outputs.tag, 'beta') || contains(steps.get-tag.outputs.tag, 'rc') }}
+
+  # Build and push release images
+  build-release-images:
+    name: Build Release Images
+    runs-on: ubuntu-latest
+    needs: create-release
+
+    strategy:
+      matrix:
+        service: [transaction-service, card-service, organization-service, api-gateway, admin-portal]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.DOCKER_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.DOCKER_REGISTRY }}/${{ env.DOCKER_IMAGE_PREFIX }}-${{ matrix.service }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.create-release.outputs.release-tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.create-release.outputs.release-tag }}
+            type=semver,pattern={{major}},value=${{ needs.create-release.outputs.release-tag }}
+            type=raw,value=stable
+
+      - name: Build and push Docker image - Backend Services
+        if: contains(matrix.service, 'service')
+        uses: docker/build-push-action@v5
+        with:
+          context: apps/backend/${{ matrix.service }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push Docker image - API Gateway
+        if: matrix.service == 'api-gateway'
+        uses: docker/build-push-action@v5
+        with:
+          context: apps/api-gateway
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push Docker image - Frontend
+        if: matrix.service == 'admin-portal'
+        uses: docker/build-push-action@v5
+        with:
+          context: apps/frontend/admin-portal
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VITE_API_BASE_URL=${{ secrets.API_BASE_URL }}
+
+  # Create Helm chart release
+  helm-release:
+    name: Package & Release Helm Chart
+    runs-on: ubuntu-latest
+    needs: [create-release, build-release-images]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: '3.12.0'
+
+      - name: Package Helm chart
+        run: |
+          # Update chart version
+          sed -i "s/version: .*/version: ${{ needs.create-release.outputs.release-tag }}/" helm/tug/Chart.yaml
+          sed -i "s/appVersion: .*/appVersion: ${{ needs.create-release.outputs.release-tag }}/" helm/tug/Chart.yaml
+          
+          # Package chart
+          helm package helm/tug --destination ./helm-packages/
+
+      - name: Upload Helm chart to release
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create-release.outputs.upload_url }}
+          asset_path: ./helm-packages/tug-${{ needs.create-release.outputs.release-tag }}.tgz
+          asset_name: tug-${{ needs.create-release.outputs.release-tag }}.tgz
+          asset_content_type: application/gzip
+
+  # Generate SBOM (Software Bill of Materials)
+  generate-sbom:
+    name: Generate SBOM
+    runs-on: ubuntu-latest
+    needs: create-release
+
+    strategy:
+      matrix:
+        service: 
+          - path: 'apps/backend/transaction-service'
+            name: 'transaction-service'
+          - path: 'apps/backend/card-service'
+            name: 'card-service'
+          - path: 'apps/backend/organization-service'
+            name: 'organization-service'
+          - path: 'apps/api-gateway'
+            name: 'api-gateway'
+          - path: 'apps/frontend/admin-portal'
+            name: 'admin-portal'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: ${{ matrix.service.path }}
+          output-file: sbom-${{ matrix.service.name }}.spdx.json
+          format: spdx-json
+
+      - name: Upload SBOM to release
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create-release.outputs.upload_url }}
+          asset_path: sbom-${{ matrix.service.name }}.spdx.json
+          asset_name: sbom-${{ matrix.service.name }}.spdx.json
+          asset_content_type: application/json
+
+  # Security scan for release
+  release-security-scan:
+    name: Release Security Scan
+    runs-on: ubuntu-latest
+    needs: [create-release, build-release-images]
+
+    strategy:
+      matrix:
+        service: [transaction-service, card-service, organization-service, api-gateway, admin-portal]
+
+    steps:
+      - name: Run Trivy vulnerability scanner on release images
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: '${{ env.DOCKER_REGISTRY }}/${{ env.DOCKER_IMAGE_PREFIX }}-${{ matrix.service }}:${{ needs.create-release.outputs.release-tag }}'
+          format: 'json'
+          output: 'trivy-results-${{ matrix.service }}.json'
+
+      - name: Upload security scan results to release
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create-release.outputs.upload_url }}
+          asset_path: trivy-results-${{ matrix.service }}.json
+          asset_name: security-scan-${{ matrix.service }}.json
+          asset_content_type: application/json
+
+  # Notify release completion
+  notify-release:
+    name: Notify Release
+    runs-on: ubuntu-latest
+    needs: [create-release, build-release-images, helm-release, generate-sbom, release-security-scan]
+    if: always()
+
+    steps:
+      - name: Notify Slack on successful release
+        if: success()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: success
+          channel: '#releases'
+          text: |
+            🎉 **TUG MyFuel ${{ needs.create-release.outputs.release-tag }} Released!**
+            
+            **What's included:**
+            ✅ All Docker images built and pushed
+            ✅ Helm chart packaged and released
+            ✅ SBOM generated for all services
+            ✅ Security scans completed
+            
+            **Download:** https://github.com/${{ github.repository }}/releases/tag/${{ needs.create-release.outputs.release-tag }}
+            
+            **Docker Images:**
+            - `ghcr.io/${{ github.repository_owner }}/tug-*:${{ needs.create-release.outputs.release-tag }}`
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      - name: Notify Slack on failed release
+        if: failure()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: failure
+          channel: '#releases'
+          text: |
+            ❌ **TUG MyFuel ${{ needs.create-release.outputs.release-tag }} Release Failed!**
+            
+            The release process encountered errors. Please check the workflow logs.
+            
+            **Workflow:** https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      - name: Update deployment tracking
+        if: success()
+        run: |
+          echo "Release ${{ needs.create-release.outputs.release-tag }} completed successfully" >> deployment.log
+          echo "Timestamp: $(date)" >> deployment.log
+          echo "Commit: ${{ github.sha }}" >> deployment.log

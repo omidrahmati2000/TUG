@@ -1,0 +1,383 @@
+
+version: '3.8'
+
+services:
+  # Backend Services
+  auth-service:
+    build:
+      context: ./apps/backend/auth-service
+      dockerfile: Dockerfile
+    container_name: myfuel-auth-service
+    expose:
+      - "3004"   # HTTP port (internal only)
+    env_file:
+      - ./apps/backend/auth-service/.env
+    environment:
+      - NODE_ENV=production
+      - PORT=3004
+      - DATABASE_NAME=/data/auth-service.db
+      - REDIS_HOST=myfuel-redis
+      - REDIS_URL=redis://myfuel-redis:6379
+    volumes:
+      # Database persistence
+      - auth_data:/data
+      # Live code reload for development
+      - ./apps/backend/auth-service/src:/app/src:ro
+      - ./apps/backend/auth-service/package.json:/app/package.json:ro
+      - ./apps/backend/auth-service/tsconfig.json:/app/tsconfig.json:ro
+      - ./apps/backend/auth-service/.env:/app/.env:ro
+      - ./apps/backend/auth-service/proto:/app/proto:ro
+    networks:
+      - myfuel-network
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  transaction-service:
+    build:
+      context: ./apps/backend/transaction-service
+      dockerfile: Dockerfile
+    container_name: myfuel-transaction-service
+    expose:
+      - "3005"  # HTTP port (internal only)
+    env_file:
+      - ./apps/backend/transaction-service/.env
+    environment:
+      - NODE_ENV=production
+      - PORT=3005
+      - DATABASE_NAME=/data/transaction-service.db
+      - REDIS_HOST=myfuel-redis
+      - REDIS_URL=redis://myfuel-redis:6379
+      - AUTH_SERVICE_HTTP_URL=http://myfuel-auth-service:3004
+      - CARD_SERVICE_HTTP_URL=http://myfuel-card-service:3006
+      - ORGANIZATION_SERVICE_HTTP_URL=http://myfuel-organization-service:3007
+    volumes:
+      # Database persistence
+      - transaction_data:/data
+      # Live code reload for development
+      - ./apps/backend/transaction-service/src:/app/src:ro
+      - ./apps/backend/transaction-service/package.json:/app/package.json:ro
+      - ./apps/backend/transaction-service/tsconfig.json:/app/tsconfig.json:ro
+      - ./apps/backend/transaction-service/.env:/app/.env:ro
+    networks:
+      - myfuel-network
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  card-service:
+    build:
+      context: ./apps/backend/card-service
+      dockerfile: Dockerfile
+    container_name: myfuel-card-service
+    expose:
+      - "3006"  # HTTP port (internal only)
+    env_file:
+      - ./apps/backend/card-service/.env
+    environment:
+      - NODE_ENV=production
+      - PORT=3006
+      - DATABASE_NAME=/data/card-service.db
+      - REDIS_HOST=myfuel-redis
+      - REDIS_URL=redis://myfuel-redis:6379
+      - AUTH_SERVICE_HTTP_URL=http://myfuel-auth-service:3004
+      - TRANSACTION_SERVICE_HTTP_URL=http://myfuel-transaction-service:3005
+      - ORGANIZATION_SERVICE_HTTP_URL=http://myfuel-organization-service:3007
+    volumes:
+      # Database persistence
+      - card_data:/data
+      # Live code reload for development
+      - ./apps/backend/card-service/src:/app/src:ro
+      - ./apps/backend/card-service/package.json:/app/package.json:ro
+      - ./apps/backend/card-service/tsconfig.json:/app/tsconfig.json:ro
+      - ./apps/backend/card-service/.env:/app/.env:ro
+    networks:
+      - myfuel-network
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  organization-service:
+    build:
+      context: ./apps/backend/organization-service
+      dockerfile: Dockerfile
+    container_name: myfuel-organization-service
+    expose:
+      - "3007"  # HTTP port (internal only)
+    env_file:
+      - ./apps/backend/organization-service/.env
+    environment:
+      - NODE_ENV=production
+      - PORT=3007
+      - DATABASE_NAME=/data/organization-service.db
+      - REDIS_HOST=myfuel-redis
+      - REDIS_URL=redis://myfuel-redis:6379
+      - AUTH_SERVICE_HTTP_URL=http://myfuel-auth-service:3004
+      - TRANSACTION_SERVICE_HTTP_URL=http://myfuel-transaction-service:3005
+      - CARD_SERVICE_HTTP_URL=http://myfuel-card-service:3006
+    volumes:
+      # Database persistence
+      - organization_data:/data
+      # Live code reload for development
+      - ./apps/backend/organization-service/src:/app/src:ro
+      - ./apps/backend/organization-service/package.json:/app/package.json:ro
+      - ./apps/backend/organization-service/tsconfig.json:/app/tsconfig.json:ro
+      - ./apps/backend/organization-service/.env:/app/.env:ro
+    networks:
+      - myfuel-network
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # API Gateway
+  api-gateway:
+    build:
+      context: ./apps/api-gateway
+      dockerfile: Dockerfile
+    container_name: myfuel-api-gateway
+    ports:
+      - "8080:8080"
+    env_file:
+      - ./apps/api-gateway/.env
+    environment:
+      - NODE_ENV=production
+      - PORT=8080
+      - AUTH_SERVICE_HTTP_URL=http://myfuel-auth-service:3004
+      - TRANSACTION_SERVICE_HTTP_URL=http://myfuel-transaction-service:3005
+      - CARD_SERVICE_HTTP_URL=http://myfuel-card-service:3006
+      - ORGANIZATION_SERVICE_HTTP_URL=http://myfuel-organization-service:3007
+      - REDIS_HOST=myfuel-redis
+      - REDIS_URL=redis://myfuel-redis:6379
+    volumes:
+      # Live code reload for development
+      - ./apps/api-gateway/src:/app/src:ro
+      - ./apps/api-gateway/package.json:/app/package.json:ro
+      - ./apps/api-gateway/tsconfig.json:/app/tsconfig.json:ro
+      - ./apps/api-gateway/.env:/app/.env:ro
+    networks:
+      - myfuel-network
+    depends_on:
+      auth-service:
+        condition: service_started
+      transaction-service:
+        condition: service_started
+      card-service:
+        condition: service_started
+      organization-service:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8080"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Frontend
+  admin-portal:
+    build:
+      context: ./apps/frontend/admin-portal
+      dockerfile: Dockerfile
+    container_name: myfuel-admin-portal
+    ports:
+      - "3050:3000"
+    env_file:
+      - ./apps/frontend/admin-portal/.env
+    volumes:
+      # Live code reload for development
+      - ./apps/frontend/admin-portal/src:/app/src:ro
+      - ./apps/frontend/admin-portal/public:/app/public:ro
+      - ./apps/frontend/admin-portal/package.json:/app/package.json:ro
+      - ./apps/frontend/admin-portal/tsconfig.json:/app/tsconfig.json:ro
+      - ./apps/frontend/admin-portal/vite.config.ts:/app/vite.config.ts:ro
+      - ./apps/frontend/admin-portal/index.html:/app/index.html:ro
+      - ./apps/frontend/admin-portal/tailwind.config.js:/app/tailwind.config.js:ro
+      - ./apps/frontend/admin-portal/.env:/app/.env:ro
+    networks:
+      - myfuel-network
+    depends_on:
+      api-gateway:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  customer-portal:
+    build:
+      context: ./apps/frontend/customer-portal
+      dockerfile: Dockerfile
+    container_name: myfuel-customer-portal
+    ports:
+      - "3100:3000"
+    env_file:
+      - ./apps/frontend/customer-portal/.env
+    volumes:
+      # Live code reload for development
+      - ./apps/frontend/customer-portal/src:/app/src:ro
+      - ./apps/frontend/customer-portal/public:/app/public:ro
+      - ./apps/frontend/customer-portal/package.json:/app/package.json:ro
+      - ./apps/frontend/customer-portal/tsconfig.json:/app/tsconfig.json:ro
+      - ./apps/frontend/customer-portal/vite.config.ts:/app/vite.config.ts:ro
+      - ./apps/frontend/customer-portal/index.html:/app/index.html:ro
+      - ./apps/frontend/customer-portal/tailwind.config.js:/app/tailwind.config.js:ro
+      - ./apps/frontend/customer-portal/.env:/app/.env:ro
+    networks:
+      - myfuel-network
+    depends_on:
+      api-gateway:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  pos-terminal:
+    build:
+      context: ./apps/frontend/pos-terminal
+      dockerfile: Dockerfile
+    container_name: myfuel-pos-terminal
+    ports:
+      - "3200:3000"
+    env_file:
+      - ./apps/frontend/pos-terminal/.env
+    volumes:
+      # Live code reload for development
+      - ./apps/frontend/pos-terminal/src:/app/src:ro
+      - ./apps/frontend/pos-terminal/public:/app/public:ro
+      - ./apps/frontend/pos-terminal/package.json:/app/package.json:ro
+      - ./apps/frontend/pos-terminal/tsconfig.json:/app/tsconfig.json:ro
+      - ./apps/frontend/pos-terminal/vite.config.ts:/app/vite.config.ts:ro
+      - ./apps/frontend/pos-terminal/index.html:/app/index.html:ro
+      - ./apps/frontend/pos-terminal/tailwind.config.js:/app/tailwind.config.js:ro
+      - ./apps/frontend/pos-terminal/.env:/app/.env:ro
+    networks:
+      - myfuel-network
+    depends_on:
+      api-gateway:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+
+  # Shared Services
+  redis:
+    image: redis:7.4-alpine
+    container_name: myfuel-redis
+    command: redis-server --maxmemory 512mb --maxmemory-policy allkeys-lru --appendonly yes
+    ports:
+      - "${REDIS_EXTERNAL_PORT}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - myfuel-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: myfuel-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_DEFAULT_VHOST}
+      RABBITMQ_NODE_NAME: rabbit@myfuel-rabbitmq
+    ports:
+      - "${RABBITMQ_EXTERNAL_PORT}:5672"       # AMQP port
+      - "${RABBITMQ_MANAGEMENT_PORT}:15672"     # Management UI port
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - myfuel-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # PostgreSQL Database (shared for all services)
+  postgres:
+    image: postgres:15-alpine
+    container_name: myfuel-postgres
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/postgres-init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - myfuel-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # Internal only - not exposed to host
+
+  # pgAdmin for database management
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: myfuel-pgadmin
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=${PGADMIN_DEFAULT_EMAIL}
+      - PGADMIN_DEFAULT_PASSWORD=${PGADMIN_DEFAULT_PASSWORD}
+      - PGADMIN_LISTEN_PORT=80
+      - PGADMIN_SETUP_EMAIL=${PGADMIN_DEFAULT_EMAIL}
+      - PGADMIN_SETUP_PASSWORD=${PGADMIN_DEFAULT_PASSWORD}
+      - PGADMIN_CONFIG_SERVER_MODE=True
+      - PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED=False
+    ports:
+      - "${PGADMIN_EXTERNAL_PORT}:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    networks:
+      - myfuel-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  auth_data:
+    driver: local
+  transaction_data:
+    driver: local
+  card_data:
+    driver: local
+  organization_data:
+    driver: local
+  redis_data:
+    driver: local
+  rabbitmq_data:
+    driver: local
+  postgres_data:
+    driver: local
+  pgadmin_data:
+    driver: local
+
+networks:
+  myfuel-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

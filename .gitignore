@@ -1,0 +1,142 @@
+# Dependencies
+node_modules/
+*/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+/.pnp
+.pnp.js
+
+# Build outputs
+/tmp
+/out-tsc
+dist/
+build/
+*/dist/
+*/build/
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.env.*.local
+
+# Logs
+logs
+*.log
+
+# IDE files
+.vscode/*
+.idea/
+*.swp
+*.swo
+*~
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Docker
+docker-compose.override.yml
+docker-compose.*.local.yml
+
+# Database
+*.sqlite
+*.sqlite3
+*.db
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+
+# Test coverage
+coverage/
+.nyc_output/
+jest-coverage/
+
+# Package manager lockfiles (keep for production)
+# package-lock.json
+# yarn.lock
+# pnpm-lock.yaml
+
+# Generated files
+*.generated.*
+**/generated/**
+
+# Backup files
+*.backup
+*.bak
+*.orig
+*.rej
+*~
+*.swp
+*.swo
+
+# Certificate files
+*.pem
+*.crt
+*.key
+
+# Service worker
+sw.js
+workbox-*.js
+
+# Testing
+cypress/screenshots/
+cypress/videos/
+test-results/
+
+# Application specific
+uploads/
+storage/
+public/uploads/
+
+# Local development files
+.env.development
+.env.staging
+start-services-local.bat
+
+# Development and testing tools
+dev-tools/
+*.http
+test-*.js
+check-users.js
+api-flow-test.http
+api-test-examples.http
+
+# TypeScript build info
+*.tsbuildinfo
+tsconfig.tsbuildinfo
+
+# System crash dumps
+*.stackdump
+
+# Temporary documentation
+COMPLETE-FLOW-IMPLEMENTATION.md
+TESTING.md
+
+# Generated code files
+**/*_generated.js
+**/*_generated.ts
+**/generated/**
+
+# Microservices specific
+apps/*/dist/
+apps/*/build/
+apps/*/.env
+apps/*/.env.local
+
+# Claude Code related files (AI assistant files)
+CLAUDE.md
+.claude/
+*.claude

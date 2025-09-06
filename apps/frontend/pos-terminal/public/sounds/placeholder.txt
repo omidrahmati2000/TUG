@@ -1,0 +1,18 @@
+# Sound Files Placeholder
+
+This directory should contain the following sound files:
+- success.wav - Success sound for completed transactions
+- error.wav - Error sound for failed transactions
+- warning.wav - Warning sound for offline mode, etc.
+- click.wav - Button click sound
+- scan.wav - Card/QR scan sound
+- print.wav - Receipt printing sound
+
+For development, you can use royalty-free sounds from:
+- https://freesound.org/
+- https://opengameart.org/
+- https://www.zapsplat.com/
+
+Or create simple beep sounds using audio editing software.
+
+Note: Sound files should be optimized for web (small file size, appropriate bitrate)
